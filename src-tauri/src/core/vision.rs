@@ -224,6 +224,28 @@ pub fn read_locked(f: &Frame, p: &Palette, lock: Option<Bbox>) -> Option<Reading
     Some(Reading { bar, fish, marker, fish_center, marker_center, error: fish_center - marker_center })
 }
 
+/// Share of the bait panel area that is gold. Measured: 0.050 to 0.055 with a bait selected,
+/// 0.019 with none selected (only the text is gold), 0 with the rod put away.
+const BAIT_PANEL_MIN: f32 = 0.005;
+const BAIT_SELECTED_MIN: f32 = 0.035;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BaitPanel {
+    Hidden,
+    NoneSelected,
+    Selected,
+}
+
+/// The "Fishing Baits" panel, which the game only shows while the rod is in hand.
+pub fn bait_panel(f: &Frame) -> BaitPanel {
+    let gold = f.rgba.chunks_exact(4).filter(|p| p[0] > 200 && (121..200).contains(&p[1]) && p[2] < 80).count();
+    match gold as f32 / (f.w * f.h).max(1) as f32 {
+        s if s >= BAIT_SELECTED_MIN => BaitPanel::Selected,
+        s if s >= BAIT_PANEL_MIN => BaitPanel::NoneSelected,
+        _ => BaitPanel::Hidden,
+    }
+}
+
 pub fn has_bar(f: &Frame, p: &Palette) -> bool {
     find_bar(f, p).is_some()
 }
@@ -271,6 +293,15 @@ mod tests {
             }
         }
         Frame::new(w, h, rgba)
+    }
+
+    #[test]
+    fn bait_panel_states() {
+        let gold = Rgb::new(250, 165, 20);
+        let panel = |rows: usize| frame(100, 100, move |_, y| if y < rows { gold } else { Rgb::new(30, 25, 25) });
+        assert_eq!(bait_panel(&panel(5)), BaitPanel::Selected);
+        assert_eq!(bait_panel(&panel(2)), BaitPanel::NoneSelected);
+        assert_eq!(bait_panel(&panel(0)), BaitPanel::Hidden);
     }
 
     #[test]

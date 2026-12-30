@@ -8,6 +8,7 @@ use crate::events::{BotEvent, BotState, TrackFrame};
 
 use super::actions;
 use super::ctx::Ctx;
+use super::session::Session;
 use super::trace::Trace;
 
 enum Outcome {
@@ -29,7 +30,9 @@ pub fn run(ctx: &Ctx, skip_setup: bool) {
     if !ensure_front(ctx) {
         return;
     }
-    if !skip_setup && !actions::initial_setup(ctx) {
+    // After a pause the line may still be in the water, and the next cast would only pull it in.
+    let ready = if skip_setup { actions::reset_rod(ctx) } else { actions::initial_setup(ctx) };
+    if !ready {
         return;
     }
 
@@ -41,10 +44,14 @@ pub fn run(ctx: &Ctx, skip_setup: bool) {
         if !ensure_front(ctx) {
             return;
         }
-        if ctx.settings.read().features.auto_bait && !actions::select_bait(ctx) {
-            return;
-        }
-        if !actions::cast(ctx) {
+        let misses = ctx.session.lock().misses_in_a_row();
+        let rod_ok = if misses >= 2 {
+            ctx.log_info(&format!("{misses} casts without a catch; resetting the rod"));
+            actions::reset_rod(ctx)
+        } else {
+            actions::ensure_rod(ctx)
+        };
+        if !rod_ok || !actions::select_bait(ctx) || !actions::cast(ctx) {
             return;
         }
         if !ctx.sleep_ms(400) {
@@ -81,12 +88,12 @@ pub fn run(ctx: &Ctx, skip_setup: bool) {
             Outcome::Timeout => {
                 ctx.session.lock().record(false);
                 ctx.emit_stats();
-                ctx.log_debug("No bite; recasting");
+                ctx.log_info("No bite; recasting");
             }
             Outcome::Lost => {
                 ctx.session.lock().record(false);
                 ctx.emit_stats();
-                ctx.log_debug("Bar lost during tracking; recasting");
+                ctx.log_info("Bar lost during tracking; recasting");
             }
         }
         let wait = ctx.settings.read().fishing.wait_after_catch_s;
@@ -190,7 +197,7 @@ fn fish_cycle(ctx: &Ctx, tracker: &mut Tracker, last_hash: &mut u64, spawn_check
         }
         ctx.touch();
         let s = ctx.settings.read();
-        let scan_timeout = ctx.session.lock().adaptive_timeout(s.fishing.scan_timeout_s);
+        let scan_timeout = Session::bite_timeout(s.fishing.scan_timeout_s);
         let track_timeout = s.fishing.track_timeout_s;
         let palette = s.fishing.palette;
         let gains = s.fishing.control;
@@ -258,7 +265,7 @@ fn fish_cycle(ctx: &Ctx, tracker: &mut Tracker, last_hash: &mut u64, spawn_check
                     bar_lock = None;
                     hold_watch = None;
                     ctx.set_state(BotState::Tracking, None);
-                    ctx.log_debug("Bite confirmed; tracking");
+                    ctx.log_info(&format!("Bite after {:.1} s", started.elapsed().as_secs_f32()));
                     if trace_enabled {
                         match Trace::start(&ctx.store.logs_dir(), gains) {
                             Ok(t) => trace = Some(t),
@@ -548,6 +555,56 @@ mod tests {
         assert!(matches!(out, Outcome::Ended));
         let ev = input.events.lock();
         assert!(ev.iter().any(|e| matches!(e, crate::core::platform::mock::InputEvent::Button(_, true))));
+    }
+
+    fn rod_taps(input: &RecordingInput) -> usize {
+        use crate::core::platform::mock::InputEvent;
+        use crate::core::types::Key;
+        input.events.lock().iter().filter(|e| matches!(e, InputEvent::Key(Key::Char('1'), true))).count()
+    }
+
+    fn panel() -> Frame {
+        solid(40, 40, |_, y| if y < 4 { Rgb::new(250, 165, 20) } else { Rgb::new(0, 0, 0) })
+    }
+
+    #[test]
+    fn rod_key_is_left_alone_until_the_panel_was_seen() {
+        let cap = Arc::new(ScriptedCapture::default());
+        cap.push(blank());
+        let input = Arc::new(RecordingInput::default());
+        let (ctx, _rx) = make_ctx(cap, input.clone());
+        assert!(actions::ensure_rod(&ctx) && actions::reset_rod(&ctx));
+        assert_eq!(rod_taps(&input), 0);
+    }
+
+    #[test]
+    fn rod_is_left_alone_when_the_bait_runs_out() {
+        let cap = Arc::new(ScriptedCapture::default());
+        cap.push(panel());
+        cap.push(solid(50, 50, |_, y| if y < 1 { Rgb::new(250, 165, 20) } else { Rgb::new(0, 0, 0) }));
+        let input = Arc::new(RecordingInput::default());
+        let (ctx, _rx) = make_ctx(cap, input.clone());
+        assert!(actions::ensure_rod(&ctx) && actions::ensure_rod(&ctx));
+        assert!(ctx.no_bait.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(rod_taps(&input), 0);
+    }
+
+    #[test]
+    fn rod_put_away_is_taken_out_again() {
+        let cap = Arc::new(ScriptedCapture::default());
+        cap.push(panel());
+        let input = Arc::new(RecordingInput::default());
+        let (ctx, _rx) = make_ctx(cap.clone(), input.clone());
+        assert!(actions::ensure_rod(&ctx));
+        assert_eq!(rod_taps(&input), 0);
+        for _ in 0..8 {
+            cap.push(blank());
+        }
+        cap.push(panel());
+        assert!(actions::ensure_rod(&ctx));
+        assert_eq!(rod_taps(&input), 1);
+        assert!(actions::reset_rod(&ctx));
+        assert_eq!(rod_taps(&input), 3);
     }
 
     #[test]

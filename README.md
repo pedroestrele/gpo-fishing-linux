@@ -106,8 +106,10 @@ Fruit features read the "New Item" popup at the top of the screen. GPO's font is
 
 | Problem | Try this |
 | --- | --- |
-| It casts and pulls the line back instantly | Raise **Settings › Timeouts › After catch** to about 2.5 s. If it happens after a pause, reel in by hand before you resume. |
+| It sometimes casts and pulls the line back instantly | About 1 cast in 10 can fail like this. The macro casts again by itself after about 20 seconds. If it happens after a pause, reel in by hand before you resume. |
+| Every cast is pulled in just before a fish bites | Raise **Settings › Timeouts › Wait for bite**. |
 | It doesn't react to the blue bar | Run **Auto-detect** again while the bar is showing. If that fails, raise **Color tolerance** a little under **Settings › Bar recognition**. |
+| It stops catching when a bait type runs out | The game doesn't switch to your next bait by itself. Select one, or turn on **Features › Auto bait**. |
 | Roblox window "not found" | Make sure Roblox is open in Sober and not minimized. |
 | The status bar isn't showing | Press **F4**, and use a maximized window instead of fullscreen. |
 | It doesn't click or type | Do [step 3](#3-allow-mouse-and-keyboard-control-if-asked), then restart the app. |

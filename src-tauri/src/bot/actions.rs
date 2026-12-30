@@ -1,6 +1,8 @@
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use crate::core::types::{Key, MouseButton, PxPoint, RelPoint};
+use crate::core::types::{Key, MouseButton, PxPoint, RelPoint, RelRect};
+use crate::core::vision;
 use crate::events::BotState;
 
 use super::ctx::Ctx;
@@ -129,7 +131,8 @@ pub fn initial_setup(ctx: &Ctx) -> bool {
         return false;
     }
     if s.features.auto_bait {
-        if !key_tap(ctx, Key::Char(s.keys.rod)) || !ctx.sleep_ms(500) {
+        // The rod key also puts the rod away, so leave it alone if the rod is already out.
+        if rod_in_hand(ctx) != Some(true) && (!key_tap(ctx, Key::Char(s.keys.rod)) || !ctx.sleep_ms(500)) {
             return false;
         }
         if !select_bait(ctx) {
@@ -137,6 +140,62 @@ pub fn initial_setup(ctx: &Ctx) -> bool {
         }
     }
     ctx.sleep_ms(1000)
+}
+
+const BAIT_PANEL: RelRect = RelRect { x: 0.43, y: 0.71, w: 0.14, h: 0.09 };
+
+/// Whether the rod is in hand. None if the game has never shown the bait panel, or on a capture error.
+fn rod_in_hand(ctx: &Ctx) -> Option<bool> {
+    let frame = ctx.platform.capture.grab(BAIT_PANEL.to_px(&ctx.roblox_rect()?)).ok()?;
+    let panel = vision::bait_panel(&frame);
+    if panel != vision::BaitPanel::Hidden {
+        ctx.bait_panel_seen.store(true, Ordering::Relaxed);
+        let none = panel == vision::BaitPanel::NoneSelected;
+        if none && !ctx.no_bait.swap(none, Ordering::Relaxed) && !ctx.settings.read().features.auto_bait {
+            ctx.log_warn("No bait is selected; pick one in the game, or turn on Auto bait");
+        } else if !none {
+            ctx.no_bait.store(false, Ordering::Relaxed);
+        }
+        return Some(true);
+    }
+    ctx.bait_panel_seen.load(Ordering::Relaxed).then_some(false)
+}
+
+/// Takes the rod out if it is put away. Does nothing if that cannot be told.
+pub fn ensure_rod(ctx: &Ctx) -> bool {
+    // A dialog that is still closing hides the panel, so look for a while before pressing anything.
+    for _ in 0..8 {
+        if rod_in_hand(ctx) != Some(false) {
+            return true;
+        }
+        if !ctx.sleep_ms(250) {
+            return false;
+        }
+    }
+    ctx.log_info("Rod is not in hand; taking it out");
+    let rod = Key::Char(ctx.settings.read().keys.rod);
+    if !key_tap(ctx, rod) || !ctx.sleep_ms(1000) {
+        return false;
+    }
+    if rod_in_hand(ctx) == Some(false) {
+        ctx.log_warn("Could not confirm that the rod is in hand");
+        // Undo the tap, and stop trusting the panel until it shows up again.
+        ctx.bait_panel_seen.store(false, Ordering::Relaxed);
+        return key_tap(ctx, rod) && ctx.sleep_ms(500);
+    }
+    true
+}
+
+/// Puts the rod away and takes it out again, which pulls in any line left in the water.
+pub fn reset_rod(ctx: &Ctx) -> bool {
+    if !ensure_rod(ctx) {
+        return false;
+    }
+    if rod_in_hand(ctx) != Some(true) {
+        return true;
+    }
+    let rod = Key::Char(ctx.settings.read().keys.rod);
+    key_tap(ctx, rod) && ctx.sleep_ms(700) && key_tap(ctx, rod) && ctx.sleep_ms(1000) && ensure_rod(ctx)
 }
 
 pub fn cast(ctx: &Ctx) -> bool {
@@ -216,6 +275,11 @@ pub fn purchase(ctx: &Ctx) -> bool {
         if !right_click(ctx, fp) || !ctx.sleep_ms(delay) {
             return false;
         }
+    }
+    // The last click can land in the world and cast the rod, and if the shop never opened,
+    // typing the amount can press the rod's own key.
+    if !reset_rod(ctx) {
+        return false;
     }
     {
         let mut sess = ctx.session.lock();

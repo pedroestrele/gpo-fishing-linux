@@ -90,15 +90,15 @@ impl Session {
         self.outcomes.iter().filter(|&&c| c).count() as f32 / self.outcomes.len() as f32
     }
 
-    pub fn adaptive_timeout(&self, base: f32) -> f32 {
-        let r = self.success_rate();
-        if r > 0.7 {
-            base * 1.3
-        } else if r < 0.4 {
-            base * 0.7
-        } else {
-            base
-        }
+    /// How long to wait for a bite. Never shortened after failures: a wait shorter than the
+    /// game's bite time pulls every cast in too early, and each of those counts as a failure.
+    pub fn bite_timeout(base: f32) -> f32 {
+        base * 1.3
+    }
+
+    /// Casts in a row that ended without a catch.
+    pub fn misses_in_a_row(&self) -> usize {
+        self.outcomes.iter().rev().take_while(|&&c| !c).count()
     }
 
     pub fn pause(&mut self) {
@@ -145,15 +145,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn adaptive_timeout_scales() {
+    fn misses_in_a_row_reset_on_a_catch() {
         let mut s = Session::new();
-        for _ in 0..10 {
-            s.record(true);
-        }
-        assert!((s.adaptive_timeout(10.0) - 13.0).abs() < 0.01);
-        for _ in 0..10 {
-            s.record(false);
-        }
-        assert!((s.adaptive_timeout(10.0) - 7.0).abs() < 0.01);
+        assert_eq!(s.misses_in_a_row(), 0);
+        s.record(true);
+        s.record(false);
+        s.record(false);
+        assert_eq!(s.misses_in_a_row(), 2);
+        s.record(true);
+        assert_eq!(s.misses_in_a_row(), 0);
     }
 }

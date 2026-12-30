@@ -23,6 +23,9 @@ pub struct Ctx {
     pub session: Mutex<Session>,
     pub running: AtomicBool,
     pub mouse_held: AtomicBool,
+    /// Set once the bait panel has been seen, so its absence means something.
+    pub bait_panel_seen: AtomicBool,
+    pub no_bait: AtomicBool,
     heartbeat_ms: AtomicU64,
     state: Mutex<(BotState, Instant)>,
     start: Instant,
@@ -48,6 +51,8 @@ impl Ctx {
             session: Mutex::new(session),
             running: AtomicBool::new(false),
             mouse_held: AtomicBool::new(false),
+            bait_panel_seen: AtomicBool::new(false),
+            no_bait: AtomicBool::new(false),
             heartbeat_ms: AtomicU64::new(0),
             state: Mutex::new((BotState::Stopped, Instant::now())),
             start: Instant::now(),
