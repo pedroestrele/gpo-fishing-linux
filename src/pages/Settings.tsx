@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { check } from "@tauri-apps/plugin-updater";
 import { Download, FolderOpen, RotateCcw, Save, Trash2, Upload } from "lucide-react";
 import { api } from "../lib/ipc";
+import { IS_LINUX } from "../lib/platform";
 import { useStore } from "../lib/store";
 import { Button, KeyCapture, Pill, Row, Section, Segmented, Slider, Stepper, TextField, Toggle } from "../components/primitives";
 
@@ -32,6 +33,10 @@ export default function SettingsPage() {
   };
 
   const checkUpdate = async () => {
+    if (IS_LINUX) {
+      setUpdateMsg("Releases are Windows only. To update this Linux build, rebuild it from source.");
+      return;
+    }
     setUpdateMsg("Checking…");
     try {
       const u = await check();

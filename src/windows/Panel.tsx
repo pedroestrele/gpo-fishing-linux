@@ -3,6 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { Download, Gauge, ListChecks, Minus, Settings2, SlidersHorizontal, X } from "lucide-react";
 import { api, on } from "../lib/ipc";
+import { IS_LINUX } from "../lib/platform";
 import { useStore } from "../lib/store";
 import { cx, Dot } from "../components/primitives";
 import { ConnectGate } from "../components/ConnectGate";
@@ -49,7 +50,7 @@ export default function Panel() {
   const [update, setUpdate] = useState<Update | null>(null);
   const [updating, setUpdating] = useState<string | null>(null);
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || IS_LINUX) return;
     check()
       .then((u) => u && setUpdate(u))
       .catch(() => undefined);

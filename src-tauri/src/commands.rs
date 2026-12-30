@@ -300,7 +300,12 @@ pub async fn ocr_test(st: State<'_, AppState>) -> Result<OcrTest, String> {
     let platform = st.platform.clone();
     blocking(move || {
         if !platform.ocr.available() {
-            return Err("Windows OCR is not available on this system".into());
+            return Err(if cfg!(target_os = "linux") {
+                "Tesseract with English data is not installed (packages tesseract and tesseract-data-eng)"
+            } else {
+                "Windows OCR is not available on this system"
+            }
+            .into());
         }
         let frame = platform.capture.grab(region.to_px(&roblox)).map_err(|e| e.to_string())?;
         let text = platform.ocr.read(&frame).map_err(|e| e.to_string())?;

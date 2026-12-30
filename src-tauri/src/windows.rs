@@ -118,7 +118,18 @@ fn set_noactivate(w: &WebviewWindow) {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn set_noactivate(w: &WebviewWindow) {
+    use gtk::prelude::GtkWindowExt;
+    let win = w.clone();
+    let _ = w.run_on_main_thread(move || {
+        if let Ok(g) = win.gtk_window() {
+            g.set_accept_focus(false);
+        }
+    });
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn set_noactivate(_w: &WebviewWindow) {}
 
 #[cfg(windows)]
@@ -145,7 +156,20 @@ fn show_noactivate(w: &WebviewWindow) {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn show_noactivate(w: &WebviewWindow) {
+    use gtk::prelude::{GtkWindowExt, WidgetExt};
+    let win = w.clone();
+    let _ = w.run_on_main_thread(move || {
+        if let Ok(g) = win.gtk_window() {
+            g.set_focus_on_map(false);
+            g.show_all();
+            g.set_focus_on_map(true);
+        }
+    });
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn show_noactivate(w: &WebviewWindow) {
     let _ = w.show();
 }

@@ -2,6 +2,8 @@ use std::sync::Arc;
 
 use crate::core::types::{Frame, Key, MouseButton, PxPoint, PxRect, WindowInfo};
 
+#[cfg(target_os = "linux")]
+pub mod linux;
 pub mod mock;
 #[cfg(windows)]
 pub mod windows;
@@ -74,7 +76,23 @@ fn build_ocr() -> Arc<dyn Ocr> {
     Arc::new(mock::NoOcr)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub fn build() -> Platform {
+    match linux::kwin::KWin::connect() {
+        Ok(kwin) => Platform {
+            window: Arc::new(linux::kwin::KWinWindow(Arc::clone(&kwin))),
+            capture: Arc::new(linux::capture::KWinCapture(Arc::clone(&kwin))),
+            input: Arc::new(linux::input::UinputBackend::new(kwin)),
+            ocr: Arc::new(linux::ocr::TesseractOcr::new()),
+        },
+        Err(e) => {
+            tracing::error!("KWin is not reachable ({e}); this build needs KDE Plasma 6 on Wayland");
+            mock::platform()
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn build() -> Platform {
     mock::platform()
 }

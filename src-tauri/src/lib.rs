@@ -1,17 +1,45 @@
 pub mod app;
 pub mod bot;
+#[cfg(target_os = "linux")]
+pub mod check;
 pub mod commands;
 pub mod config;
 pub mod core;
 pub mod events;
 pub mod hotkeys;
+#[cfg(target_os = "linux")]
+pub mod kglobalaccel;
 pub mod tray;
+#[cfg(target_os = "linux")]
+mod tray_linux;
 pub mod webhook;
 pub mod windows;
 
 use tauri::Manager;
 
+/// Leave through the normal exit path on Ctrl+C or logout, so the global
+/// hotkeys and the KWin script do not outlive the app.
+#[cfg(target_os = "linux")]
+fn exit_on_signal(app: tauri::AppHandle) {
+    use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+    match signal_hook::iterator::Signals::new([SIGHUP, SIGINT, SIGTERM]) {
+        Ok(mut signals) => {
+            std::thread::spawn(move || {
+                if signals.forever().next().is_some() {
+                    app.state::<app::AppState>().bot.stop();
+                    app.exit(0);
+                }
+            });
+        }
+        Err(e) => tracing::warn!("signal handler: {e}"),
+    }
+}
+
 pub fn run() {
+    // Only X11 windows can place themselves and stay on top, which the HUD and
+    // the area editor rely on, so the UI runs through XWayland.
+    #[cfg(target_os = "linux")]
+    std::env::set_var("GDK_BACKEND", "x11");
     let state = app::build_state();
     tauri::Builder::default()
         .manage(state)
@@ -25,6 +53,8 @@ pub fn run() {
             let handle = app.handle().clone();
             let st = app.state::<app::AppState>();
             app::setup(&handle, &st)?;
+            #[cfg(target_os = "linux")]
+            exit_on_signal(handle);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -79,6 +109,11 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
+            #[cfg(target_os = "linux")]
+            if matches!(event, tauri::RunEvent::Exit) {
+                kglobalaccel::unregister_all();
+                core::platform::linux::kwin::cleanup();
+            }
             if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
                 if code.is_none() {
                     api.prevent_exit();

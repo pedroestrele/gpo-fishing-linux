@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { BookOpen, Check, Circle, PencilRuler, ScanText } from "lucide-react";
 import { api } from "../lib/ipc";
+import { IS_LINUX } from "../lib/platform";
 import { useStore } from "../lib/store";
 import type { OcrTest } from "../lib/types";
 import { Button, Kbd, KeyCapture, Pill, Row, Section, Segmented } from "../components/primitives";
@@ -99,7 +100,11 @@ export default function Setup() {
       <Section title="Devil fruits">
         <Row
           title={<Step done={ocrAvailable} label="Text recognition" />}
-          sub={ocrAvailable ? "Windows OCR ready" : "Windows OCR language pack missing. Install English in Settings › Language."}
+          sub={
+            IS_LINUX
+              ? ocrAvailable ? "Tesseract ready" : "Tesseract missing. Install the packages tesseract and tesseract-data-eng."
+              : ocrAvailable ? "Windows OCR ready" : "Windows OCR language pack missing. Install English in Settings › Language."
+          }
           right={<Pill tone={ocrAvailable ? "ok" : "bad"}>{ocrAvailable ? "ready" : "unavailable"}</Pill>}
         />
         <Row

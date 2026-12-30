@@ -1,4 +1,5 @@
 use tauri::{AppHandle, Manager};
+#[cfg(not(target_os = "linux"))]
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::app::AppState;
@@ -13,6 +14,7 @@ enum Action {
     HideHud,
 }
 
+#[cfg(not(target_os = "linux"))]
 pub fn register(app: &AppHandle, keys: &Hotkeys) -> Result<(), String> {
     let gs = app.global_shortcut();
     gs.unregister_all().map_err(|e| e.to_string())?;
@@ -36,6 +38,46 @@ pub fn register(app: &AppHandle, keys: &Hotkeys) -> Result<(), String> {
         .map_err(|e| format!("Could not bind {combo}: {e}"))?;
     }
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+pub fn register(app: &AppHandle, keys: &Hotkeys) -> Result<(), String> {
+    use crate::kglobalaccel;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static LISTENING: AtomicBool = AtomicBool::new(false);
+    if !LISTENING.load(Ordering::SeqCst) {
+        let handle = app.clone();
+        kglobalaccel::listen(move |name| {
+            let action = match name {
+                "toggle" => Action::Toggle,
+                "overlay" => Action::Overlay,
+                "quit" => Action::Quit,
+                "hide_hud" => Action::HideHud,
+                _ => return,
+            };
+            dispatch(&handle, action);
+        })?;
+        LISTENING.store(true, Ordering::SeqCst);
+    }
+    kglobalaccel::unregister_all();
+    let bindings = [
+        ("toggle", "Start / pause fishing", &keys.toggle),
+        ("overlay", "Edit areas on screen", &keys.overlay),
+        ("quit", "Emergency stop and exit", &keys.quit),
+        ("hide_hud", "Show / hide HUD", &keys.hide_hud),
+    ];
+    // Bind as many as possible: one taken key must not cost the others.
+    let errors: Vec<String> = bindings
+        .into_iter()
+        .filter(|(_, _, combo)| !combo.trim().is_empty())
+        .filter_map(|(name, label, combo)| kglobalaccel::bind(name, label, combo).err())
+        .collect();
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("; "))
+    }
 }
 
 fn dispatch(app: &AppHandle, action: Action) {
